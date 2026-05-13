@@ -100,7 +100,7 @@ async def _detect_captcha(page: Page) -> bool:
 
 
 async def _run_search(page: Page, query: str, logger: logging.Logger) -> None:
-    search_box = page.locator('input#searchboxinput')
+    search_box = page.locator('input#searchboxinput, input[name="q"]').first
     await search_box.wait_for(state="visible", timeout=PAGE_TIMEOUT_MS)
     await search_box.click()
     await search_box.fill("")
@@ -296,6 +296,7 @@ async def collect_listings(
     cities: list[str],
     categories: list[tuple[str, str]],
     headed: bool = False,
+    insecure: bool = False,
     logger: logging.Logger,
     on_batch=None,
 ) -> list[StoreListing]:
@@ -306,16 +307,22 @@ async def collect_listings(
     seen: set[str] = set()
     all_results: list[StoreListing] = []
 
+    launch_args = ["--disable-blink-features=AutomationControlled"]
+    if insecure:
+        launch_args.append("--ignore-certificate-errors")
+        logger.warning("Insecure mode: TLS errors ignored (use only in trusted/sandboxed networks)")
+
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
             headless=not headed,
-            args=["--disable-blink-features=AutomationControlled"],
+            args=launch_args,
         )
         context = await browser.new_context(
             user_agent=USER_AGENT,
             locale=LOCALE,
             timezone_id=TIMEZONE,
             viewport={"width": 1366, "height": 900},
+            ignore_https_errors=insecure,
         )
         await context.add_init_script(
             "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"

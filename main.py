@@ -34,6 +34,11 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--headed", action="store_true", help="Watch the browser (debug).")
     parser.add_argument("--skip-emails", action="store_true", help="Skip the website email pass.")
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Ignore TLS errors (only for trusted/sandboxed networks; off by default).",
+    )
     return parser.parse_args()
 
 
@@ -53,7 +58,9 @@ def _select_categories(arg: str | None) -> list[tuple[str, str]]:
     return [(c.key, c.query) for c in pool]
 
 
-async def _enrich_emails(listings: list[StoreListing], logger: logging.Logger) -> None:
+async def _enrich_emails(
+    listings: list[StoreListing], logger: logging.Logger, *, insecure: bool = False
+) -> None:
     targets = [l for l in listings if l.website]
     if not targets:
         logger.info("No websites to crawl for emails")
@@ -62,6 +69,7 @@ async def _enrich_emails(listings: list[StoreListing], logger: logging.Logger) -
     async with httpx.AsyncClient(
         timeout=WEBSITE_TIMEOUT_SECONDS,
         follow_redirects=True,
+        verify=not insecure,
         headers={"User-Agent": USER_AGENT, "Accept-Language": "fr-FR,fr;q=0.9"},
     ) as client:
         for listing in targets:
@@ -96,12 +104,13 @@ async def _run(args: argparse.Namespace) -> None:
         cities=cities,
         categories=categories,
         headed=args.headed,
+        insecure=args.insecure,
         logger=logger,
         on_batch=on_batch,
     )
 
     if not args.skip_emails:
-        await _enrich_emails(listings, logger)
+        await _enrich_emails(listings, logger, insecure=args.insecure)
 
     write_csv(out_path, [l.to_row() for l in listings])
     logger.info("Done. %d listings written to %s", len(listings), out_path)
